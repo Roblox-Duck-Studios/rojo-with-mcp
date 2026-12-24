@@ -28,6 +28,7 @@ end
 
 local invertedLevels = invertTbl(Log.Level)
 local confirmationBehaviors = { "Initial", "Always", "Large Changes", "Unlisted PlaceId", "Never" }
+local agentConnectionModes = { "Automatic", "Confirm", "Disabled" }
 local syncReminderModes = { "None", "Notify", "Fullscreen" }
 
 local function Navbar(props)
@@ -209,6 +210,16 @@ function SettingsPage:render()
 				visible = if string.find(debug.traceback(), "\n[^\n]-user_.-$") == nil
 					then false -- Must be a local install to allow prerelease checks
 					else Settings:getBinding("checkForUpdates"),
+			}),
+
+			AgentConnections = e(Setting, {
+				id = "agentConnections",
+				name = "Agent Connections",
+				description = "Whether AI agents using 'rojo mcp' on this computer can connect Studio to Rojo. 'Automatic' accepts their syncs without asking, 'Confirm' follows Confirmation Behavior",
+				transparency = self.props.transparency,
+				layoutOrder = layoutIncrement(),
+
+				options = agentConnectionModes,
 			}),
 
 			AutoConnectPlaytestServer = e(Setting, {

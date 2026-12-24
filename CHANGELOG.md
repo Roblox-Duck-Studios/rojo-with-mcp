@@ -31,6 +31,7 @@ Making a new release? Simply add the new header with the version and date undern
 
 ## Unreleased
 
+* Added `rojo mcp`, an MCP server that lets AI agents serve a project and connect Roblox Studio to it without anyone having to use the plugin. The plugin's new "Agent Connections" setting controls whether agents can connect automatically, need confirmation, or are disabled.
 * Plugin now accepts pasted `http://` and `https://` addresses, setting the port from the URL (or `80`/`443` when omitted) and stripping paths and trailing slashes. ([#1375])
 
 [#1375]: https://github.com/rojo-rbx/rojo/pull/1375

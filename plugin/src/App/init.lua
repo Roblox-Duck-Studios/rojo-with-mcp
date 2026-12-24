@@ -15,6 +15,7 @@ local Assets = require(Plugin.Assets)
 local Version = require(Plugin.Version)
 local Config = require(Plugin.Config)
 local Settings = require(Plugin.Settings)
+local AgentBridge = require(Plugin.AgentBridge)
 local strict = require(Plugin.strict)
 local Dictionary = require(Plugin.Dictionary)
 local ServeSession = require(Plugin.ServeSession)
@@ -139,6 +140,19 @@ function App:init()
 	})
 
 	if RunService:IsEdit() then
+		self.agentBridge = AgentBridge.new({
+			isEnabled = function()
+				return Settings:get("agentConnections") ~= "Disabled"
+			end,
+			getStatus = function()
+				return self:getAgentStatus()
+			end,
+			onCommand = function(command)
+				self:runAgentCommand(command)
+			end,
+		})
+		self.agentBridge:start()
+
 		self:checkForUpdates()
 
 		self:startSyncReminderPolling()
@@ -175,6 +189,10 @@ function App:init()
 end
 
 function App:willUnmount()
+	if self.agentBridge then
+		self.agentBridge:stop()
+	end
+
 	self:endSession()
 
 	self.waypointConnection:Disconnect()
@@ -437,6 +455,10 @@ function App:tryAutoReconnect()
 	return self:findActiveServer()
 		:andThen(function(serverInfo)
 			-- change
+			if self.serveSession ~= nil then
+				-- An agent or the user connected while we were looking
+				return true
+			end
 			if serverInfo.projectName == priorSyncInfo.projectName then
 				Log.trace("Auto-reconnect found matching server, reconnecting...")
 				self:addNotification({
@@ -619,12 +641,86 @@ function App:useRunningConnectionInfo()
 	self:setHostFromInput(connectionInfo)
 end
 
-function App:startSession()
+function App:getAgentStatus(): AgentBridge.Status
+	local status = "NotConnected"
+	if self.serveSession ~= nil then
+		if self.awaitingConfirmation then
+			status = "Confirming"
+		elseif self.serveSession:getStatus() == ServeSession.Status.Connected then
+			status = "Connected"
+		else
+			status = "Connecting"
+		end
+	elseif self.sessionError ~= nil then
+		status = "Error"
+	end
+
+	return {
+		status = status,
+		placeName = game.Name,
+		placeId = game.PlaceId,
+		projectName = if status == "Connected" then self.state.projectName else nil,
+		address = if status == "Connected" then self.state.address else nil,
+		sessionId = if status == "Connected" then self.serveSession.__apiContext.__sessionId else nil,
+		error = self.sessionError,
+	}
+end
+
+function App:runAgentCommand(command: AgentBridge.Command)
+	local status = self:getAgentStatus().status
+
+	if status == "Connecting" then
+		-- A session can't be safely stopped at this point, since it would go on
+		-- to apply its initial patch anyway. The agent sees that we're still
+		-- connecting and waits for the outcome.
+		Log.warn("Ignoring agent because a session is already connecting")
+		return
+	end
+
+	if command.type == "disconnect" then
+		self:endSession()
+		if status == "Confirming" then
+			-- Must come after ending the session so that this isn't treated as
+			-- an error
+			self.confirmationBindable:Fire("Abort")
+		end
+		self.sessionError = nil
+	elseif command.type == "connect" then
+		if status == "Confirming" then
+			-- Don't take the decision away from whoever is looking at the prompt
+			Log.warn("Ignoring agent because a session is waiting for confirmation")
+			return
+		end
+
+		if status == "Connected" then
+			if self.serveSession.__apiContext.__sessionId == command.sessionId then
+				Log.trace("Already connected to the server requested by agent")
+				return
+			end
+			self:endSession()
+		end
+
+		self:addNotification({
+			text = "An AI agent is connecting to Rojo...",
+		})
+		self.setHost("")
+		self.setPort(string.format("%d", command.port))
+		self:startSession({
+			skipConfirmation = Settings:get("agentConnections") == "Automatic",
+		})
+	end
+end
+
+function App:startSession(options: { skipConfirmation: boolean? }?)
+	local skipConfirmation = options ~= nil and options.skipConfirmation == true
+	self.sessionError = nil
+
 	local claimedLock, priorOwner = self:claimSyncLock()
 	if not claimedLock then
 		local msg = string.format("Could not sync because user '%s' is already syncing", tostring(priorOwner))
 
 		Log.warn(msg)
+		self.sessionError = msg
 		self:addNotification({
 			text = msg,
 			timeout = 10,
@@ -734,6 +830,7 @@ function App:startSession()
 			-- disconnection was from an error.
 			if details ~= nil then
 				Log.warn("Disconnected from an error: {}", details)
+				self.sessionError = tostring(details)
 
 				self:setState({
 					appStatus = AppStatus.Error,
@@ -766,6 +863,11 @@ function App:startSession()
 		-- Play solo auto-connect does not require confirmation
 		if self:isAutoConnectPlaytestServerAvailable() then
 			Log.trace("Accepting patch without confirmation because play solo auto-connect is enabled")
+			return "Accept"
+		end
+
+		if skipConfirmation then
+			Log.trace("Accepting patch without confirmation because an agent requested the connection")
 			return "Accept"
 		end
 
@@ -840,7 +942,11 @@ function App:startSession()
 			timeout = 7,
 		})
 
-		return self.confirmationEvent:Wait()
+		self.awaitingConfirmation = true
+		local decision = self.confirmationEvent:Wait()
+		self.awaitingConfirmation = false
+
+		return decision
 	end)
 
 	serveSession:start()
