@@ -303,8 +303,12 @@ pub fn deserialize_msgpack<'a, T: Deserialize<'a>>(
 /// If this method ends up having problems, we should add an option for Rojo to
 /// use a random port chosen by the operating system and figure out a good way
 /// to get that port back to the test CLI.
+///
+/// These must stay below 32768, where the range that Linux assigns to outgoing
+/// connections starts. Otherwise, any request made by another test may be using
+/// the port that we want to serve on.
 fn get_port_number() -> usize {
-    static NEXT_PORT_NUMBER: AtomicUsize = AtomicUsize::new(35103);
+    static NEXT_PORT_NUMBER: AtomicUsize = AtomicUsize::new(25103);
 
     NEXT_PORT_NUMBER.fetch_add(1, Ordering::SeqCst)
 }
