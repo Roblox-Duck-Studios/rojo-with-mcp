@@ -11,7 +11,8 @@ use serde_json::{json, Value};
 use crate::rojo_test::io_util::{KillOnDrop, ROJO_PATH, SERVE_TESTS_PATH};
 
 fn next_bridge_port() -> u16 {
-    static NEXT_PORT: AtomicU16 = AtomicU16::new(36103);
+    // Below 32768 for the same reason as `get_port_number` in `serve_util.rs`.
+    static NEXT_PORT: AtomicU16 = AtomicU16::new(26103);
     NEXT_PORT.fetch_add(1, Ordering::SeqCst)
 }
 
