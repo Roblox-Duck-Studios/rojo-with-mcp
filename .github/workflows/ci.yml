@@ -4,10 +4,12 @@ on:
   push:
     branches:
     - master
+    - mcp
 
   pull_request:
     branches:
     - master
+    - mcp
 
 jobs:
   build:
